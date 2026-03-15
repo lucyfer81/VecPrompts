@@ -29,27 +29,46 @@ def get_relevance_label(distance: float) -> str:
 
 
 def anchor_truncate(full_doc: str, chunk: str, max_len: int) -> str:
-    """以匹配的 chunk 为中心截断"""
+    """
+    锚点上下文截断：Parent 头部信息 + ... + 命中的 Child 及其邻近内容
+
+    策略：
+    - 头部保留区：文档前 20%（让 LLM 理解整体背景）
+    - 锚点保留区：匹配点及其前后上下文（核心参考）
+    """
     chunk_start = full_doc.find(chunk)
     if chunk_start == -1:
+        # 未找到 chunk，回退到头部截断
         return full_doc[:max_len] + "...(已截断)"
 
-    # 计算 chunk 中心位置
-    center = chunk_start + len(chunk) // 2
-    half_len = max_len // 2
+    # 计算头部保留长度（约 20%）
+    header_len = min(max_len // 5, 400)  # 最多 400 字符
+    header = full_doc[:header_len]
 
-    start = max(0, center - half_len)
-    end = min(len(full_doc), start + max_len)
+    # 计算锚点区域长度
+    anchor_budget = max_len - len(header) - 20  # 预留省略号空间
 
-    # 调整 start 以避免截断后超出范围
-    if end - start < max_len:
-        start = max(0, end - max_len)
+    # 以 chunk 为中心，向前后扩展
+    chunk_center = chunk_start + len(chunk) // 2
+    half_anchor = anchor_budget // 2
 
-    result = full_doc[start:end]
-    if start > 0:
-        result = "..." + result
-    if end < len(full_doc):
-        result = result + "...(已截断)"
+    anchor_start = max(header_len, chunk_center - half_anchor)
+    anchor_end = min(len(full_doc), anchor_start + anchor_budget)
+
+    # 调整起点以确保不超出预算
+    if anchor_end - anchor_start < anchor_budget:
+        anchor_start = max(header_len, anchor_end - anchor_budget)
+
+    anchor_section = full_doc[anchor_start:anchor_end]
+
+    # 组装结果：头部 + ... + 锚点区域
+    result = header
+    if anchor_start > header_len:
+        result += "\n...\n"
+    result += anchor_section
+
+    if anchor_end < len(full_doc):
+        result += "...(已截断)"
 
     return result
 
@@ -63,7 +82,7 @@ def build_user_prompt(user_query: str, references: list[dict]) -> str:
         title = ref.get("title", "unnamed")
         document = ref.get("document", "")
         distance = ref.get("distance", 0)
-        matched_chunk = ref.get("matched_chunk")
+        anchor_text = ref.get("anchor_text")  # 原始 chunk 文本
 
         # 根据距离计算相关度等级
         relevance = get_relevance_label(distance)
@@ -71,9 +90,9 @@ def build_user_prompt(user_query: str, references: list[dict]) -> str:
         # 截断过长的文档
         max_len = 2000
         if len(document) > max_len:
-            if matched_chunk:
-                # 锚点截断：以匹配点为中心
-                document = anchor_truncate(document, matched_chunk, max_len)
+            if anchor_text:
+                # 锚点截断：以原始匹配点为中心
+                document = anchor_truncate(document, anchor_text, max_len)
             else:
                 # 兜底：头部截断
                 document = document[:max_len] + "...(已截断)"

@@ -84,6 +84,8 @@ def load_ai_tools() -> list[PromptRecord]:
             if not content.strip():
                 continue
 
+            # 使用完整路径作为 doc_group_id (避免重名文件冲突)
+            doc_group_id = f"{tool_name}/{file_path.name}"
             file_stem = file_path.stem.replace(" ", "_").lower()
             parent_id = f"ai_{tool_name.replace(' ', '_')}_{file_stem}"
 
@@ -93,7 +95,8 @@ def load_ai_tools() -> list[PromptRecord]:
                 content=content,
                 title=f"{tool_name}/{file_path.name}",
                 source_type="ai_tools",
-                source_file=file_path.name,
+                source_file=doc_group_id,  # 完整路径
+                doc_group_id=doc_group_id,
                 is_fragment=False,
                 extra={"tool_name": tool_name},
             ))
@@ -105,18 +108,23 @@ def load_ai_tools() -> list[PromptRecord]:
                     if len(chunk["content"]) < 100:  # 跳过太短的 chunk
                         continue
 
-                    # 语义增强：注入 Parent 背景信息
+                    # 原始 chunk 文本 (用于锚点定位)
+                    original_content = chunk['content']
+
+                    # 语义增强：注入 Parent 背景信息 (用于检索)
                     enhanced_content = (
                         f"[来源: {tool_name}] [文件: {file_path.name}]\n"
-                        f"{chunk['content']}"
+                        f"{original_content}"
                     )
 
                     records.append(PromptRecord(
                         id=f"{parent_id}_chunk_{chunk_idx:03d}",
-                        content=enhanced_content,
+                        content=enhanced_content,       # 检索用 (增强后)
+                        anchor_text=original_content,   # 锚点定位用 (原始)
                         title=f"{tool_name}/{file_path.name}#{chunk['section']}",
                         source_type="ai_tools",
-                        source_file=file_path.name,
+                        source_file=doc_group_id,       # 完整路径
+                        doc_group_id=doc_group_id,
                         is_fragment=True,
                         parent_id=parent_id,
                         section=chunk["section"],
@@ -133,3 +141,6 @@ if __name__ == "__main__":
     parents = [r for r in records if not r.is_fragment]
     children = [r for r in records if r.is_fragment]
     print(f"Parents: {len(parents)}, Children: {len(children)}")
+    if records:
+        print(f"First record: {records[0].title}")
+        print(f"First record doc_group_id: {records[0].doc_group_id}")

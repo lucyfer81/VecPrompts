@@ -37,10 +37,10 @@ def process_query(user_input: str, top_k: int) -> None:
 
     # 显示检索来源
     for idx, r in enumerate(results, 1):
-        name = r.get('name', 'unknown')
-        if name and len(name) > 30:
-            name = name[:30] + "..."
-        print(f"   [{idx}] {r['source']}: {name} (距离: {r['distance']:.4f})")
+        title = r.get('title', 'unknown')
+        if title and len(title) > 30:
+            title = title[:30] + "..."
+        print(f"   [{idx}] [{r['source']}] {title} (距离: {r['distance']:.4f})")
 
     # 2. 生成
     print("\n正在生成提示词...")
