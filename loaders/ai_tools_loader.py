@@ -1,6 +1,7 @@
-"""AI工具提示词加载器 - Parent-Child Chunking"""
+"""AI工具提示词加载器 - Parent-Child Chunking with Context Enhancement"""
 import re
 from pathlib import Path
+from models import PromptRecord
 from config import config
 
 
@@ -42,12 +43,12 @@ def split_by_sections(text: str) -> list[dict]:
     return chunks
 
 
-def load_ai_tools() -> list[dict]:
+def load_ai_tools() -> list[PromptRecord]:
     """
     加载 AI 工具提示词目录
 
     Returns:
-        list of dict: 包含 parent 和 child chunks
+        list of PromptRecord: 包含 parent 和 child chunks
     """
     ai_tools_path = Path(config.AI_TOOLS_PATH)
     if not ai_tools_path.exists():
@@ -87,36 +88,40 @@ def load_ai_tools() -> list[dict]:
             parent_id = f"ai_{tool_name.replace(' ', '_')}_{file_stem}"
 
             # 添加 Parent 记录
-            records.append({
-                "id": parent_id,
-                "document": content,
-                "metadata": {
-                    "source": "ai_tools",
-                    "tool_name": tool_name,
-                    "file_name": file_path.name,
-                    "is_parent": True,
-                },
-            })
+            records.append(PromptRecord(
+                id=parent_id,
+                content=content,
+                title=f"{tool_name}/{file_path.name}",
+                source_type="ai_tools",
+                source_file=file_path.name,
+                is_fragment=False,
+                extra={"tool_name": tool_name},
+            ))
 
-            # 如果文档较长，生成 Child chunks
+            # 如果文档较长，生成 Child chunks（带语义增强）
             if len(content) > 2000:
                 chunks = split_by_sections(content)
                 for chunk_idx, chunk in enumerate(chunks):
                     if len(chunk["content"]) < 100:  # 跳过太短的 chunk
                         continue
 
-                    records.append({
-                        "id": f"{parent_id}_chunk_{chunk_idx:03d}",
-                        "document": chunk["content"],
-                        "metadata": {
-                            "source": "ai_tools",
-                            "tool_name": tool_name,
-                            "file_name": file_path.name,
-                            "parent_id": parent_id,
-                            "section": chunk["section"],
-                            "is_parent": False,
-                        },
-                    })
+                    # 语义增强：注入 Parent 背景信息
+                    enhanced_content = (
+                        f"[来源: {tool_name}] [文件: {file_path.name}]\n"
+                        f"{chunk['content']}"
+                    )
+
+                    records.append(PromptRecord(
+                        id=f"{parent_id}_chunk_{chunk_idx:03d}",
+                        content=enhanced_content,
+                        title=f"{tool_name}/{file_path.name}#{chunk['section']}",
+                        source_type="ai_tools",
+                        source_file=file_path.name,
+                        is_fragment=True,
+                        parent_id=parent_id,
+                        section=chunk["section"],
+                        extra={"tool_name": tool_name},
+                    ))
 
     return records
 
@@ -125,6 +130,6 @@ if __name__ == "__main__":
     # 测试加载
     records = load_ai_tools()
     print(f"Loaded {len(records)} records from AI tools")
-    parents = [r for r in records if r["metadata"].get("is_parent")]
-    children = [r for r in records if not r["metadata"].get("is_parent")]
+    parents = [r for r in records if not r.is_fragment]
+    children = [r for r in records if r.is_fragment]
     print(f"Parents: {len(parents)}, Children: {len(children)}")
