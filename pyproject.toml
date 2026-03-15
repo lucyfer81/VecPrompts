@@ -1,0 +1,15 @@
+[project]
+name = "vecprompts"
+version = "0.1.0"
+description = "Prompt RAG application with vector search"
+requires-python = ">=3.10"
+dependencies = [
+    "chromadb>=0.4.0",
+    "openai>=1.0.0",
+    "python-dotenv>=1.0.0",
+    "prompt-toolkit>=3.0.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
