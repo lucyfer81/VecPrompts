@@ -21,13 +21,22 @@ class Embedder:
         )
         return response.data[0].embedding
 
-    def embed_batch(self, texts: list[str]) -> list[list[float]]:
-        """批量向量化"""
-        response = self.client.embeddings.create(
-            model=self.model,
-            input=texts,
-        )
-        return [item.embedding for item in response.data]
+    def embed_batch(self, texts: list[str], batch_size: int = 20) -> list[list[float]]:
+        """批量向量化，分小批次处理避免 API 限制"""
+        all_embeddings = []
+
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i : i + batch_size]
+            # 过滤空文本
+            batch = [t if t and t.strip() else " " for t in batch]
+
+            response = self.client.embeddings.create(
+                model=self.model,
+                input=batch,
+            )
+            all_embeddings.extend([item.embedding for item in response.data])
+
+        return all_embeddings
 
 
 # 单例

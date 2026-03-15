@@ -1,10 +1,11 @@
 """数据导入脚本 - 将提示词导入向量库"""
+import time
 from embedder import embedder
 from vector_store import vector_store
 from loaders import load_prompts_csv, load_ai_tools
 
 
-def ingest_batch(records: list[dict], batch_size: int = 100) -> None:
+def ingest_batch(records: list[dict], batch_size: int = 20) -> None:
     """批量导入记录到向量库"""
     total = len(records)
     imported = 0
@@ -12,20 +13,46 @@ def ingest_batch(records: list[dict], batch_size: int = 100) -> None:
     for i in range(0, total, batch_size):
         batch = records[i : i + batch_size]
 
-        # 生成 embeddings
-        documents = [r["document"] for r in batch]
-        embeddings = embedder.embed_batch(documents)
+        # 重试机制
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                # 生成 embeddings
+                documents = [r["document"] for r in batch]
+                embeddings = embedder.embed_batch(documents)
 
-        # 添加到向量库
-        vector_store.add(
-            ids=[r["id"] for r in batch],
-            documents=documents,
-            metadatas=[r["metadata"] for r in batch],
-            embeddings=embeddings,
-        )
+                # 添加到向量库
+                vector_store.add(
+                    ids=[r["id"] for r in batch],
+                    documents=documents,
+                    metadatas=[r["metadata"] for r in batch],
+                    embeddings=embeddings,
+                )
+                break
+            except Exception as e:
+                if attempt < max_retries - 1:
+                    print(f"\n批次 {i//batch_size + 1} 失败，重试 {attempt + 2}/{max_retries}...")
+                    time.sleep(2)
+                else:
+                    print(f"\n跳过批次 {i//batch_size + 1}: {e}")
+                    # 逐条处理失败的批次
+                    for record in batch:
+                        try:
+                            emb = embedder.embed(record["document"])
+                            vector_store.add(
+                                ids=[record["id"]],
+                                documents=[record["document"]],
+                                metadatas=[record["metadata"]],
+                                embeddings=[emb],
+                            )
+                        except Exception as e2:
+                            print(f"  跳过记录 {record['id']}: {str(e2)[:50]}")
+                    break
 
         imported += len(batch)
-        print(f"Progress: {imported}/{total} ({imported * 100 // total}%)")
+        print(f"\rProgress: {imported}/{total} ({imported * 100 // total}%)", end="", flush=True)
+
+    print()  # 换行
 
 
 def main():
@@ -36,7 +63,8 @@ def main():
     # 检查现有数据
     current_count = vector_store.count()
     if current_count > 0:
-        confirm = input(f"向量库已有 {current_count} 条记录，是否清空并重新导入？(y/N): ")
+        print(f"向量库已有 {current_count} 条记录")
+        confirm = input("是否清空并重新导入？(y/N): ")
         if confirm.lower() == "y":
             vector_store.delete_all()
             print("已清空向量库")
