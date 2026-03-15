@@ -3,10 +3,11 @@ import time
 from embedder import embedder
 from vector_store import vector_store
 from loaders import load_prompts_csv, load_ai_tools
+from models import PromptRecord
 
 
-def ingest_batch(records: list[dict], batch_size: int = 20) -> None:
-    """批量导入记录到向量库"""
+def ingest_batch(records: list[PromptRecord], batch_size: int = 20) -> None:
+    """批量导入 PromptRecord 到向量库"""
     total = len(records)
     imported = 0
 
@@ -18,14 +19,14 @@ def ingest_batch(records: list[dict], batch_size: int = 20) -> None:
         for attempt in range(max_retries):
             try:
                 # 生成 embeddings
-                documents = [r["document"] for r in batch]
+                documents = [r.content for r in batch]
                 embeddings = embedder.embed_batch(documents)
 
                 # 添加到向量库
                 vector_store.add(
-                    ids=[r["id"] for r in batch],
+                    ids=[r.id for r in batch],
                     documents=documents,
-                    metadatas=[r["metadata"] for r in batch],
+                    metadatas=[r.to_chroma_metadata() for r in batch],
                     embeddings=embeddings,
                 )
                 break
@@ -38,15 +39,15 @@ def ingest_batch(records: list[dict], batch_size: int = 20) -> None:
                     # 逐条处理失败的批次
                     for record in batch:
                         try:
-                            emb = embedder.embed(record["document"])
+                            emb = embedder.embed(record.content)
                             vector_store.add(
-                                ids=[record["id"]],
-                                documents=[record["document"]],
-                                metadatas=[record["metadata"]],
+                                ids=[record.id],
+                                documents=[record.content],
+                                metadatas=[record.to_chroma_metadata()],
                                 embeddings=[emb],
                             )
                         except Exception as e2:
-                            print(f"  跳过记录 {record['id']}: {str(e2)[:50]}")
+                            print(f"  跳过记录 {record.id}: {str(e2)[:50]}")
                     break
 
         imported += len(batch)
@@ -81,7 +82,9 @@ def main():
     # 导入 AI 工具提示词
     print("\n[2/2] 导入 AI 工具提示词...")
     ai_records = load_ai_tools()
-    print(f"加载 {len(ai_records)} 条记录（含 parent 和 child chunks）")
+    parents = [r for r in ai_records if not r.is_fragment]
+    children = [r for r in ai_records if r.is_fragment]
+    print(f"加载 {len(ai_records)} 条记录（Parents: {len(parents)}, Children: {len(children)}）")
     ingest_batch(ai_records)
 
     # 完成
